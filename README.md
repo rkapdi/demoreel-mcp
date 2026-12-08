@@ -1,6 +1,6 @@
 # demoreel-mcp
 
-[![npm](https://img.shields.io/npm/v/demoreel-mcp)](https://www.npmjs.com/package/demoreel-mcp) [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE) ![macOS](https://img.shields.io/badge/macOS-only-lightgrey)
+[![npm](https://img.shields.io/npm/v/demoreel-mcp)](https://www.npmjs.com/package/demoreel-mcp) [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE) ![macOS](https://img.shields.io/badge/macOS-only-lightgrey) [![rkapdi/demoreel-mcp MCP server](https://glama.ai/mcp/servers/rkapdi/demoreel-mcp/badges/score.svg)](https://glama.ai/mcp/servers/rkapdi/demoreel-mcp)
 
 An MCP server that lets an AI agent **record, annotate and polish product demo videos on macOS** by driving [CleanShot X](https://cleanshot.com).
 
