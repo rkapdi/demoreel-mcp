@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.rkapdi/demoreel-mcp",
-  "title": "demoreel",
+  "title": "demoreel-mcp (CleanShot X)",
   "description": "Record, annotate and polish product demo videos on macOS by driving CleanShot X.",
   "repository": {
     "url": "https://github.com/rkapdi/demoreel-mcp",
