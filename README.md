@@ -8,6 +8,8 @@ An MCP server that lets an AI agent **record, annotate and polish product demo v
 
 <sub>That clip was made by demoreel itself, from one `record_demo` call and one `polish_video` call. The settings are in [`docs/demo.record.json`](docs/demo.record.json) and [`docs/demo.polish.json`](docs/demo.polish.json); the full-quality video is [`docs/demo.mp4`](docs/demo.mp4).</sub>
 
+**▶ [Watch the narrated version, with sound](docs/demo-narrated.mp4).** The same demo, recorded and narrated by demoreel with an ElevenLabs voice: the `record_demo` call gave each step a spoken line, and the edit added captions timed to the voice. Settings: [`docs/demo-narrated.record.json`](docs/demo-narrated.record.json) and [`docs/demo-narrated.polish.json`](docs/demo-narrated.polish.json).
+
 One tool call can arrange the app window, start a CleanShot recording, move the pointer and type like a person, stop, and hand back a finished video with smooth zooms on every click, captions, a framed gradient background, title cards and an AI voice-over. Bring an ElevenLabs or OpenAI key for a natural voice, or use the built-in macOS voice for free.
 
 ![A raw CleanShot recording next to the same take after demoreel](docs/before-after.png)
@@ -213,7 +215,7 @@ Give any `record_demo` step a `say` line. Every line is spoken **before** record
 }
 ```
 
-Or pass one block of text as `script` (with an optional `start`) instead of `segments`.
+Or pass one block of text as `script` (with an optional `start`) instead of `segments`. [`docs/demo-narrated.polish.json`](docs/demo-narrated.polish.json) is a complete example: it re-renders the narrated demo from its raw take, with an extra zoom.
 
 How the mix behaves:
 

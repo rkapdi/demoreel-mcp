@@ -1,0 +1,18 @@
+{
+  "input": "out/narrated-raw.mp4",
+  "clicks": [{ "t": 6.244, "x": 427, "y": 270 }, { "t": 9.815, "x": 427, "y": 467 }],
+  "zooms": [{ "start": 11.6, "end": 16.4, "x": 976, "y": 423, "scale": 1.8 }],
+  "annotations": [{ "type": "pixelate", "x": 872, "y": 407, "width": 208, "height": 34, "block": 9 }],
+  "background": { "gradient": "sunrise", "padding": 56 },
+  "intro": { "title": "demoreel", "subtitle": "Recorded and narrated by an AI agent", "duration": 2.4 },
+  "voiceover": {
+    "provider": "elevenlabs", "voice": "George", "captions": true,
+    "segments": [
+      { "text": "Here's how to launch a project on Acme in under ten seconds.", "start": 1.369 },
+      { "text": "First, give it a name.", "start": 4.963 },
+      { "text": "Then publish. One click, and it's live.", "start": 8.568 },
+      { "text": "And secrets, like this API key, are blurred for you automatically.", "start": 11.405 }
+    ]
+  },
+  "output": "docs/demo-narrated.mp4"
+}

@@ -1,0 +1,15 @@
+{
+  "area": { "x": 160, "y": 150, "width": 1280, "height": 790 },
+  "options": { "highlightClicks": true, "systemAudio": false, "camera": false },
+  "hideDesktopIcons": true,
+  "focusApp": "com.apple.Safari",
+  "voice": { "provider": "elevenlabs", "voice": "George" },
+  "steps": [
+    { "do": "move", "x": 900, "y": 600, "ms": 300, "say": "Here's how to launch a project on Acme in under ten seconds." },
+    { "do": "click", "x": 427, "y": 270, "ms": 900, "label": "focus the name field", "pause": 300, "say": "First, give it a name." },
+    { "do": "type", "text": "Spring launch", "ms": 85, "pause": 600 },
+    { "do": "click", "x": 427, "y": 467, "ms": 900, "label": "publish", "pause": 900, "say": "Then publish. One click, and it's live." },
+    { "do": "move", "x": 976, "y": 423, "ms": 1100, "pause": 600, "say": "And secrets, like this API key, are blurred for you automatically." }
+  ],
+  "output": "out/narrated-raw.mp4"
+}
