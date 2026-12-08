@@ -1,5 +1,7 @@
 # Publishes to npm when a GitHub release is published, using npm trusted publishing (OIDC):
 # no npm token or one-time code is stored anywhere. Run it by hand from the Actions tab too.
+# The same version also goes to GitHub Packages as @rkapdi/demoreel-mcp (GitHub's registry
+# only takes names scoped to the owner), so it shows under Packages on the repository page.
 name: Publish to npm
 
 on:
@@ -10,6 +12,7 @@ on:
 permissions:
   contents: read
   id-token: write # lets npm verify this workflow and attach provenance
+  packages: write # GitHub Packages
 
 jobs:
   publish:
@@ -30,3 +33,12 @@ jobs:
           if npm view "demoreel-mcp@$v" version >/dev/null 2>&1; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "$v is already published"; fi
       - if: steps.check.outputs.skip != 'true'
         run: npm publish --access public
+      - name: Publish to GitHub Packages as @rkapdi/demoreel-mcp
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm config set //npm.pkg.github.com/:_authToken "$NODE_AUTH_TOKEN"
+          v=$(node -p "require('./package.json').version")
+          if npm view "@rkapdi/demoreel-mcp@$v" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then echo "$v is already on GitHub Packages"; exit 0; fi
+          npm pkg set name=@rkapdi/demoreel-mcp
+          npm publish --registry=https://npm.pkg.github.com --provenance=false --ignore-scripts
