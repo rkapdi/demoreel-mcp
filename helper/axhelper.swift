@@ -158,9 +158,15 @@ case "set-window":
   // set-window <bundleId> <x> <y> <w> <h> [titleSubstring]
   guard args.count > 5 else { fail("set-window <bundleId> <x> <y> <w> <h> [title]") }
   let ax = appElement(args[1])
-  let wins = attr(ax, "AXWindows") as? [AXUIElement] ?? []
   let want = args.count > 6 ? args[6].lowercased() : ""
-  guard let w = wins.first(where: { want.isEmpty || ((attr($0, "AXTitle") as? String) ?? "").lowercased().contains(want) }) else { fail("no matching window") }
+  let pick = { (attr(ax, "AXWindows") as? [AXUIElement] ?? []).first(where: { want.isEmpty || ((attr($0, "AXTitle") as? String) ?? "").lowercased().contains(want) }) }
+  var found = pick()
+  if found == nil {
+    // Some apps (Safari) report no windows to accessibility until they are active.
+    NSRunningApplication.runningApplications(withBundleIdentifier: args[1]).first?.activate(options: [.activateAllWindows])
+    for _ in 0..<6 where found == nil { usleep(150_000); found = pick() }
+  }
+  guard let w = found else { fail("no matching window") }
   var p = CGPoint(x: num(2), y: num(3)), s = CGSize(width: num(4), height: num(5))
   AXUIElementSetAttributeValue(w, "AXPosition" as CFString, AXValueCreate(.cgPoint, &p)!)
   AXUIElementSetAttributeValue(w, "AXSize" as CFString, AXValueCreate(.cgSize, &s)!)
