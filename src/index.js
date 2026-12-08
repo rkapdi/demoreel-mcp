@@ -13,7 +13,7 @@ import { performActions } from './actions.js';
 import { synthesize, synthesizeAll, listVoices, providerStatus, PROVIDERS } from './voice.js';
 
 const exec = promisify(execFile);
-const server = new McpServer({ name: 'demoreel', version: '0.2.0' });
+const server = new McpServer({ name: 'demoreel', version: '0.2.1' });
 
 const tool = (name, description, shape, fn) =>
   server.registerTool(name, { description, inputSchema: shape }, async (args) => {
