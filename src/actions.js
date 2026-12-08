@@ -5,12 +5,15 @@ import { ax, sleep, parseCombo } from './helper.js';
  * Run steps in order. Coordinates are global screen points, offset by `origin` when given
  * (pass the capture area's top-left so steps can be written relative to the recording).
  * Returns a timeline of what happened and when (epoch ms).
+ * `speech[i]` ({ duration } in seconds) marks a narrated step: its line starts as the step begins,
+ * and the next step waits until the line has been spoken, so picture and voice stay in step.
  */
-export async function performActions(steps, { origin = { x: 0, y: 0 } } = {}) {
+export async function performActions(steps, { origin = { x: 0, y: 0 }, speech = [] } = {}) {
   const timeline = [];
   const X = (v) => Math.round(v + origin.x), Y = (v) => Math.round(v + origin.y);
   for (const [i, s] of steps.entries()) {
-    const ms = s.ms;
+    const ms = s.ms, began = Date.now();
+    if (speech[i]) timeline.push({ at: began, do: 'say', text: s.say, duration: speech[i].duration });
     switch (s.do) {
       case 'move': await ax('move', X(s.x), Y(s.y), ms ?? 700); break;
       case 'click': case 'double_click': case 'right_click':
@@ -26,6 +29,7 @@ export async function performActions(steps, { origin = { x: 0, y: 0 } } = {}) {
       default: throw new Error(`Step ${i + 1}: unknown action "${s.do}". Use move, click, double_click, right_click, drag, scroll, type, key, wait, activate.`);
     }
     if (s.pause) await sleep(s.pause);
+    if (speech[i]) { const left = began + speech[i].duration * 1000 + 250 - Date.now(); if (left > 0) await sleep(left); }
   }
   return timeline;
 }

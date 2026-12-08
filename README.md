@@ -8,7 +8,7 @@ An MCP server that lets an AI agent **record, annotate and polish product demo v
 
 <sub>That clip was made by demoreel itself, from one `record_demo` call and one `polish_video` call. The settings are in [`docs/demo.record.json`](docs/demo.record.json) and [`docs/demo.polish.json`](docs/demo.polish.json); the full-quality video is [`docs/demo.mp4`](docs/demo.mp4).</sub>
 
-One tool call can arrange the app window, start a CleanShot recording, move the pointer and type like a person, stop, and hand back a finished video with smooth zooms on every click, captions, a framed gradient background and title cards.
+One tool call can arrange the app window, start a CleanShot recording, move the pointer and type like a person, stop, and hand back a finished video with smooth zooms on every click, captions, a framed gradient background, title cards and an AI voice-over. Bring an ElevenLabs or OpenAI key for a natural voice, or use the built-in macOS voice for free.
 
 ![A raw CleanShot recording next to the same take after demoreel](docs/before-after.png)
 
@@ -40,6 +40,7 @@ Compared with the other CleanShot MCP server, judged from its published README a
 | Annotate **video** | No | Yes, with timing |
 | Drive the app being demoed (pointer, typing, scrolling) | No | Yes, with eased pointer motion |
 | Auto-zoom on clicks, captions, framed background, intro/outro, trim, speed, GIF | No | Yes |
+| **AI voice-over** (ElevenLabs, OpenAI or any OpenAI-compatible server, macOS voices) | No | Yes, timed to the steps, with the recording's own audio ducked under it |
 | Arrange the app window so every take looks the same | No | Yes |
 | Keeps CleanShot's own overlay and system prompts out of captures | No | Yes |
 | Change CleanShot's settings | Opens the settings window | Reads, writes (with backup) and restores them |
@@ -61,6 +62,7 @@ The result is a different kind of tool: not "trigger a screenshot", but "give an
 - CleanShot → Settings → Advanced → API → **Allow applications to control CleanShot**
 - **Accessibility** permission for the app that launches the server (Claude, your terminal, Cursor…): System Settings → Privacy & Security → Accessibility
 - Node.js 18+, `ffmpeg` (`brew install ffmpeg`), Xcode Command Line Tools (`xcode-select --install`) — the helper is compiled on first use
+- Optional, for voice-over: an [ElevenLabs](https://elevenlabs.io) or [OpenAI](https://platform.openai.com) API key. Without one, narration uses the built-in macOS voice.
 
 ## Install
 
@@ -76,7 +78,18 @@ Claude Desktop, Cursor or any MCP client:
 { "mcpServers": { "demoreel": { "command": "npx", "args": ["-y", "demoreel-mcp"] } } }
 ```
 
-Then ask the agent to run the `doctor` tool. It reports anything missing.
+For voice-over, pass your key as an environment variable when you add the server:
+
+```bash
+claude mcp add demoreel -e ELEVENLABS_API_KEY=your-key -- npx -y demoreel-mcp
+# or: -e OPENAI_API_KEY=your-key
+```
+
+```json
+{ "mcpServers": { "demoreel": { "command": "npx", "args": ["-y", "demoreel-mcp"], "env": { "ELEVENLABS_API_KEY": "your-key" } } } }
+```
+
+Then ask the agent to run the `doctor` tool. It reports anything missing, and which voice-over providers have a key.
 
 To work on it instead, clone the repo (`git clone https://github.com/rkapdi/demoreel-mcp.git && cd demoreel-mcp && npm install`) and point your client at `node /absolute/path/to/demoreel-mcp/src/index.js`.
 
@@ -85,10 +98,12 @@ To work on it instead, clone the repo (`git clone https://github.com/rkapdi/demo
 | Tool | What it does |
 | --- | --- |
 | `doctor` | Checks CleanShot (installed, running, answering), permissions, ffmpeg, displays, and any macOS prompt waiting on screen. |
-| `record_demo` | Whole take in one call: arrange window → record → scripted steps → stop → optional polish. Returns the file and a click timeline. Works with video, GIF and Studio Mode. |
+| `record_demo` | Whole take in one call: arrange window → record → scripted steps → stop → optional polish. Returns the file and a click timeline. Works with video, GIF and Studio Mode. Give steps a `say` line for a narrated take. |
 | `record_start` / `record_stop` / `record_status` / `record_cancel` | Manual control of a CleanShot recording. Video, GIF, or Studio Mode (exported to MP4 through CleanShot's own editor, project kept alongside). |
 | `perform_actions` | Eased pointer glides, clicks, drags, smooth scrolling, typing, shortcuts, waits. |
-| `polish_video` | Zooms, timed annotations, captions, framed background, intro/outro, trim, speed, MP4/GIF. |
+| `polish_video` | Zooms, timed annotations, captions, framed background, intro/outro, trim, speed, voice-over, MP4/GIF. |
+| `generate_voiceover` | Speak a line with ElevenLabs, OpenAI or macOS and return the audio file and its length, to audition a voice or time a script. |
+| `list_voices` | The voices a provider offers (for ElevenLabs, the ones on your account, with ids), and which providers have a key. |
 | `annotate_image` | Arrow, line, rect, ellipse, highlight, text, callout, step, spotlight, blur, pixelate; crop; framed background. Can open the result in CleanShot's Annotate or pin it. |
 | `screenshot` | CleanShot capture of an area, window or display. `scrolling: true` scrolls the content to the end and returns one tall stitched image. |
 | `clear_overlays` | Dismiss CleanShot's Quick Access Overlay items and tip bubbles. |
@@ -146,6 +161,70 @@ It returns the video and a timeline of clicks, in video seconds and pixels, so t
 
 Prefer not to place zooms by hand? Pass `"autoZoom": true` inside `record_demo`'s `polish` and a smooth zoom is added on every click.
 
+## Voice-over
+
+demoreel can write its own narration track. It sends your text to a text-to-speech provider, places each line on the video's timeline, lowers the recording's own audio while the narrator speaks, and mixes the result into the MP4.
+
+| Provider | `provider` | Key (environment variable) | Default voice and model |
+| --- | --- | --- | --- |
+| [ElevenLabs](https://elevenlabs.io) | `elevenlabs` | `ELEVENLABS_API_KEY` | George, `eleven_multilingual_v2` |
+| [OpenAI](https://platform.openai.com/docs/guides/text-to-speech) | `openai` | `OPENAI_API_KEY` | `alloy`, `gpt-4o-mini-tts` |
+| Any OpenAI-compatible speech server (a local or hosted `/v1/audio/speech`) | `openai` | `OPENAI_BASE_URL`, plus `OPENAI_API_KEY` if the server needs one | as the server defines |
+| macOS built-in voices | `system` | none, free | your system voice |
+
+When you don't name a provider, demoreel uses `DEMOREEL_TTS_PROVIDER` if set, then ElevenLabs if its key is set, then OpenAI, then the macOS voice. `DEMOREEL_OPENAI_API_KEY` and `DEMOREEL_OPENAI_BASE_URL` take precedence over the `OPENAI_` names, so demoreel can use a different endpoint from your other tools.
+
+**Keys are only read from the server's environment.** No tool accepts a key as an argument, so a key never ends up in a chat transcript, and error messages never repeat it.
+
+Voice options, the same everywhere: `voice` (an ElevenLabs voice id or name, an OpenAI voice such as `coral` or `onyx`, or a macOS voice such as `Samantha`; `list_voices` shows them), `model`, `speed`, `instructions` (OpenAI `gpt-4o-mini-tts`: how to speak), `voiceSettings` (ElevenLabs `stability`, `similarity_boost`, `style`…) and `language`.
+
+### Narrate a take as you record it
+
+Give any `record_demo` step a `say` line. Every line is spoken **before** recording starts, so a wrong key or voice name fails before anything is recorded. Each line starts as its step begins, and the next step waits until the line is finished, so the pointer never moves ahead of the narrator. The polished video comes back with the voice mixed in, even if you didn't ask for any other polish:
+
+```json
+{
+  "area": { "x": 160, "y": 150, "width": 1280, "height": 790 },
+  "voice": { "provider": "elevenlabs", "voice": "George" },
+  "steps": [
+    { "do": "click", "x": 427, "y": 270, "say": "Start by naming your project." },
+    { "do": "type", "text": "Spring launch", "ms": 85 },
+    { "do": "click", "x": 427, "y": 467, "say": "Then publish it, in one click." }
+  ],
+  "polish": { "autoZoom": true, "background": { "gradient": "sunrise" }, "voiceover": { "captions": true } }
+}
+```
+
+### Add narration to an existing recording
+
+`polish_video` takes a `voiceover`. Each segment's `start` is in seconds of the source video; leave it out and the line follows the one before it:
+
+```json
+{
+  "input": "out/raw.mp4",
+  "voiceover": {
+    "provider": "openai", "voice": "coral", "instructions": "Warm, upbeat product walkthrough.",
+    "segments": [
+      { "text": "Here's how to launch a campaign in under ten seconds.", "start": 0.5 },
+      { "text": "Name it, then publish. That's it.", "start": 6.0 }
+    ],
+    "captions": true
+  }
+}
+```
+
+Or pass one block of text as `script` (with an optional `start`) instead of `segments`.
+
+How the mix behaves:
+
+- **No talking over itself.** A line that would start before the previous one ends waits for it; the result lists each line's final time and any `shiftedBy`.
+- **Ducking.** The recording's own audio is turned down while the narrator speaks (`duck: false` to turn this off; `volume` and `originalVolume` set the levels).
+- **Captions.** `captions: true` shows the narration as captions, split into short phrases and timed to the voice. With a `background`, they sit in a band under the picture.
+- **Nothing cut off.** If the narration runs past the end of the video, the last frame is held until it finishes (`extend: false` to cut it instead).
+- **Intro and speed.** Lines are placed after an intro card and keep their natural pace when you use `speed`.
+- **Paid once.** Audio is cached in `~/.demoreel/voice-cache/` by text and voice settings, so re-polishing the same take does not pay for the same line twice.
+- GIFs have no sound, so a voice-over on a GIF is skipped with a warning.
+
 ### Example: annotate a screenshot
 
 ![A screenshot annotated with numbered steps, callouts, a spotlight and a blurred secret](docs/annotate.png)
@@ -172,7 +251,8 @@ Gradient presets: `sunrise ocean violet mint peach midnight sky ember slate fore
 - `helper/axhelper.swift` — ~250 lines. Reads an app's accessibility tree as JSON, presses elements, moves/resizes windows, and posts mouse and keyboard events with easing. Compiled to `~/.demoreel/bin/axhelper` on first use.
 - `src/cleanshot.js` — official URL commands, recorder control, file pickup, settings.
 - `src/annotate.js` — marks → SVG → pixels via [sharp](https://sharp.pixelplumbing.com).
-- `src/video.js` — builds one ffmpeg filter graph from the spec.
+- `src/video.js` — builds one ffmpeg filter graph from the spec, voice-over mix included.
+- `src/voice.js` — text-to-speech providers (ElevenLabs, OpenAI-compatible, macOS `say`), the audio cache and line timing.
 - `src/actions.js` — scripted input and the click timeline.
 
 No private CleanShot APIs, no code injection, no patching: the server only opens documented URLs and presses buttons a person could press.
@@ -196,6 +276,8 @@ No private CleanShot APIs, no code injection, no patching: the server only opens
 - Text width for labels is estimated, so very long labels may need a `size` tweak.
 - `cleanshot_settings` only writes six keys that were verified by toggling the matching control and diffing; anything else needs `allowUnverified: true`.
 - The server moves your real pointer and types into the frontmost app while a script runs. Don't touch the Mac during a take.
+- Voice-over with ElevenLabs or OpenAI sends your narration text to that provider and is billed to your account there. The macOS voice stays on your Mac.
+- ElevenLabs only accepts `speed` between 0.7 and 1.2; demoreel clamps values outside that range.
 
 ## Performance, and why this is not written in Rust, Go or assembly
 

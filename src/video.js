@@ -1,5 +1,5 @@
 // Post-production for recordings: zooms, timed annotations, captions, framed background,
-// intro/outro cards, trim, speed, GIF export. Everything is rendered with ffmpeg from a JSON spec.
+// intro/outro cards, trim, speed, voice-over, GIF export. Everything is rendered with ffmpeg from a JSON spec.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { promises as fs } from 'node:fs';
@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import sharp from 'sharp';
 import { marksSvg, backgroundSvg, expand } from './annotate.js';
+import { synthesizeAll, layoutLines, captionChunks } from './voice.js';
 
 const exec = promisify(execFile);
 const even = (n) => Math.round(n / 2) * 2;
@@ -75,13 +76,39 @@ export async function polishVideo(spec) {
     const dur = t1 - t0;
     if (dur <= 0.1) throw new Error('Trim leaves no video.');
     const W = even(info.width), H = even(info.height), fps = spec.fps || info.fps;
-    const rel = (t) => Math.max(0, Math.min(dur, t - t0));
+    const speed = spec.speed && spec.speed > 0 ? spec.speed : 1;
+    const cardD = (card) => (card ? card.duration ?? 2.2 : 0);
+    const introD = cardD(spec.intro), outroD = cardD(spec.outro);
+    const warnings = [];
+
+    // 0. voice-over — spoken first, because its length can extend the video and add captions.
+    // Line times are worked out on the finished main timeline (after trim and speed, before the intro).
+    let narration = [], extra = 0, voiceInfo;
+    const vo = spec.voiceover;
+    if (vo && format === 'gif') warnings.push('GIFs have no sound, so the voice-over was skipped.');
+    else if (vo) {
+      const wanted = [...(vo.segments || []), ...(vo.script ? [{ text: vo.script, start: vo.start }] : [])].filter((l) => String(l.text || '').trim());
+      if (!wanted.length) throw new Error('voiceover needs `segments` (each { text, start }) or a `script`.');
+      const { segments, script, start, volume, originalVolume, duck, captions: _c, extend, ...voice } = vo;
+      const spoken = await synthesizeAll(wanted.map((l) => l.text), voice);
+      narration = layoutLines(wanted.map((l, i) => ({
+        text: String(l.text).trim(), file: spoken[i].file, duration: spoken[i].duration,
+        at: l.start === undefined ? undefined : Math.max(0, Math.min(dur, l.start - t0)) / speed,
+      })));
+      const over = Math.max(...narration.map((l) => l.at + l.duration)) + 0.6 - dur / speed;
+      if (over > 0 && vo.extend !== false) extra = over * speed; // hold the last frame until the narrator finishes
+      else if (over > 0.6) warnings.push(`The voice-over runs ${over.toFixed(1)} s past the end of the video and will be cut off (extend: false).`);
+      voiceInfo = { provider: spoken[0].provider, voice: spoken[0].voice, model: spoken[0].model };
+    }
+    const D = dur + extra; // source seconds of picture, including any held last frame
+    const rel = (t) => Math.max(0, Math.min(D, t - t0));
     const inputs = ['-i', input];
     let nIn = 1;
     const addImage = (file, seconds) => { inputs.push('-loop', '1', '-framerate', String(fps), '-t', f3(seconds), '-i', file); return nIn++; };
+    const voiceIn = narration.map((l) => { inputs.push('-i', l.file); return nIn++; });
     const chains = [];
     let cur = 'v0';
-    chains.push(`[0:v]trim=start=${f3(t0)}:end=${f3(t1)},setpts=PTS-STARTPTS,fps=${fps},scale=${W}:${H}:flags=lanczos,setsar=1[${cur}]`);
+    chains.push(`[0:v]trim=start=${f3(t0)}:end=${f3(t1)},setpts=PTS-STARTPTS,fps=${fps},scale=${W}:${H}:flags=lanczos,setsar=1${extra ? `,tpad=stop_mode=clone:stop_duration=${f3(extra)}` : ''}[${cur}]`);
     let n = 0;
     const next = () => `v${++n}`;
     const fadeD = 0.18;
@@ -114,7 +141,7 @@ export async function polishVideo(spec) {
     for (const g of groups.values()) {
       const file = path.join(tmp, `ann${gi++}.png`);
       await sharp(Buffer.from(marksSvg(g.marks, W, H))).png().toFile(file);
-      overlayTimed(addImage(file, dur), g.start, g.end);
+      overlayTimed(addImage(file, D), g.start, g.end);
     }
     // 3. zooms — smooth push-in on a point, then back out.
     const zooms = (spec.zooms || []).map((z) => ({ ...z, start: rel(z.start), end: rel(z.end), scale: Math.max(1.05, Math.min(4, z.scale ?? 1.7)) }))
@@ -132,6 +159,7 @@ export async function polishVideo(spec) {
     // 4/5. framed background (padding, gradient, rounded corners, soft shadow) and captions.
     // With a background, captions sit in an extra band under the picture so they never cover the product.
     const captions = (spec.captions || []).map((c) => ({ ...c, s: rel(c.start), e: rel(c.end) })).filter((c) => c.e > c.s);
+    if (vo?.captions) for (const l of narration) for (const c of captionChunks(l.text, l.at, l.duration)) captions.push({ text: c.text, s: c.start * speed, e: c.end * speed });
     const capSize = (c) => c.size ?? Math.round(H * 0.045);
     let OW = W, OH = H;
     const addCaptions = async (cw, ch, topFor) => {
@@ -140,7 +168,7 @@ export async function polishVideo(spec) {
         const size = capSize(c);
         const file = path.join(tmp, `cap${ci++}.png`);
         await sharp(Buffer.from(marksSvg([{ type: 'text', text: c.text, x: cw / 2, y: topFor(size, c), anchor: 'center', size, color: c.color, background: c.background, backgroundOpacity: c.backgroundOpacity ?? 0.8 }], cw, ch, { shadow: false }))).png().toFile(file);
-        overlayTimed(addImage(file, dur), c.s, c.e);
+        overlayTimed(addImage(file, D), c.s, c.e);
       }
     };
     if (spec.background) {
@@ -153,7 +181,7 @@ export async function polishVideo(spec) {
       const bgFile = path.join(tmp, 'bg.png'), maskFile = path.join(tmp, 'mask.png');
       await sharp(Buffer.from(backgroundSvg(OW, OH, bg))).composite(layers).png().toFile(bgFile);
       await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#000"/><rect width="${W}" height="${H}" rx="${r}" fill="#fff"/></svg>`)).png().toFile(maskFile);
-      const bi = addImage(bgFile, dur), mi = addImage(maskFile, dur);
+      const bi = addImage(bgFile, D), mi = addImage(maskFile, D);
       const [a, out] = [next(), next()];
       chains.push(`[${mi}:v]format=gray[mk]`, `[${cur}]format=rgba[vr]`, `[vr][mk]alphamerge[${a}]`, `[${bi}:v][${a}]overlay=${pad}:${pad}:shortest=1[${out}]`);
       cur = out;
@@ -163,19 +191,17 @@ export async function polishVideo(spec) {
       await addCaptions(W, H, (size, c) => (c.position === 'top' ? Math.round(H * 0.06) : Math.round(H * 0.94 - size * 1.9)));
     }
     // 6. speed.
-    const speed = spec.speed && spec.speed > 0 ? spec.speed : 1;
     if (speed !== 1) { const out = next(); chains.push(`[${cur}]setpts=PTS/${speed}[${out}]`); cur = out; }
     // 7. intro / outro cards with cross-fade to and from black.
     const cards = [];
     for (const [key, card] of [['intro', spec.intro], ['outro', spec.outro]]) {
       if (!card) continue;
-      const d = card.duration ?? 2.2, file = path.join(tmp, `${key}.png`);
+      const d = cardD(card), file = path.join(tmp, `${key}.png`);
       await cardPng(file, OW, OH, card);
       const idx = addImage(file, d), lbl = `${key}v`;
       chains.push(`[${idx}:v]fps=${fps},format=yuv420p,setsar=1,fade=t=in:st=0:d=0.3,fade=t=out:st=${f3(d - 0.35)}:d=0.35[${lbl}]`);
       cards.push({ key, lbl, d });
     }
-    const introD = cards.find((c) => c.key === 'intro')?.d || 0;
     if (cards.length) {
       const main = next(), out = next();
       chains.push(`[${cur}]format=yuv420p,setsar=1[${main}]`);
@@ -194,19 +220,36 @@ export async function polishVideo(spec) {
       let last = cur;
       if (spec.width && spec.width < OW) { chains.push(`[${cur}]scale=${even(spec.width)}:-2:flags=lanczos[outv]`); last = 'outv'; }
       const maps = ['-map', `[${last}]`];
-      if (info.audioStreams && spec.audio !== false) {
+      const hasOrig = info.audioStreams > 0 && spec.audio !== false;
+      const T = introD + D / speed + outroD; // length of the finished video
+      const AF = 'aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+      if (hasOrig) {
         const a = Array.from({ length: info.audioStreams }, (_, i) => `[0:a:${i}]`).join('');
         const tempo = speed !== 1 ? `,atempo=${Math.max(0.5, Math.min(2, speed))}` : '';
         const delay = introD ? `,adelay=${Math.round(introD * 1000)}:all=1` : '';
-        chains.push(`${a}${info.audioStreams > 1 ? `amix=inputs=${info.audioStreams}:normalize=0,` : ''}atrim=start=${f3(t0)}:end=${f3(t1)},asetpts=PTS-STARTPTS${tempo}${delay}[outa]`);
-        maps.push('-map', '[outa]', '-c:a', 'aac', '-b:a', '160k');
+        const toMix = narration.length ? `,${AF},volume=${vo.originalVolume ?? 1},apad=whole_dur=${f3(T)}` : '';
+        chains.push(`${a}${info.audioStreams > 1 ? `amix=inputs=${info.audioStreams}:normalize=0,` : ''}atrim=start=${f3(t0)}:end=${f3(t1)},asetpts=PTS-STARTPTS${tempo}${delay}${toMix}[${narration.length ? 'orig' : 'outa'}]`);
       }
+      if (narration.length) {
+        const lines = narration.map((l, i) => { chains.push(`[${voiceIn[i]}:a]${AF},adelay=${Math.round((introD + l.at) * 1000)}:all=1[n${i}]`); return `[n${i}]`; });
+        chains.push(`${lines.join('')}${lines.length > 1 ? `amix=inputs=${lines.length}:normalize=0:dropout_transition=0,` : ''}volume=${vo.volume ?? 1},apad=whole_dur=${f3(T)}[voice]`);
+        if (hasOrig && vo.duck !== false) chains.push('[voice]asplit=2[vm][vsc]', '[orig][vsc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[od]', `[od][vm]amix=inputs=2:normalize=0:duration=first,atrim=end=${f3(T)}[outa]`);
+        else if (hasOrig) chains.push(`[orig][voice]amix=inputs=2:normalize=0:duration=first,atrim=end=${f3(T)}[outa]`);
+        else chains.push(`[voice]atrim=end=${f3(T)}[outa]`);
+      }
+      if (hasOrig || narration.length) maps.push('-map', '[outa]', '-c:a', 'aac', '-b:a', '160k');
       args.push('-filter_complex', chains.join(';'), ...maps, '-c:v', 'libx264', '-preset', 'medium', '-crf', String(spec.crf ?? 18), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output);
     }
     try { await exec('ffmpeg', args, { maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60_000 }); }
     catch (e) { throw new Error(`ffmpeg failed: ${(e.stderr || e.message).slice(-1500)}`); }
     const res = await probe(output);
-    return { file: output, format, width: res.width, height: res.height, duration: res.duration, sizeBytes: res.sizeBytes, zooms: zooms.length, annotations: anns.length };
+    const result = { file: output, format, width: res.width, height: res.height, duration: res.duration, sizeBytes: res.sizeBytes, zooms: zooms.length, annotations: anns.length };
+    if (narration.length) {
+      result.voiceover = { ...voiceInfo, lines: narration.map((l) => ({ text: l.text, at: Number((introD + l.at).toFixed(2)), duration: Number(l.duration.toFixed(2)), ...(l.shifted ? { shiftedBy: l.shifted } : {}) })) };
+      if (extra) result.voiceover.heldLastFrameFor = Number((extra / speed).toFixed(2));
+    }
+    if (warnings.length) result.warnings = warnings;
+    return result;
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
