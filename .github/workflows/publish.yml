@@ -1,0 +1,32 @@
+# Publishes to npm when a GitHub release is published, using npm trusted publishing (OIDC):
+# no npm token or one-time code is stored anywhere. Run it by hand from the Actions tab too.
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets npm verify this workflow and attach provenance
+
+jobs:
+  publish:
+    runs-on: macos-latest # the package is macOS-only ("os": ["darwin"])
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest # trusted publishing needs npm 11.5.1+
+      - run: npm ci
+      - run: npm test
+      - name: Skip if this version is already on npm
+        id: check
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "demoreel-mcp@$v" version >/dev/null 2>&1; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "$v is already published"; fi
+      - if: steps.check.outputs.skip != 'true'
+        run: npm publish --access public
