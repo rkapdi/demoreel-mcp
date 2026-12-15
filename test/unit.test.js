@@ -107,6 +107,15 @@ test('captionChunks splits long lines and spreads the time', async () => {
   assert.ok(c.every((x) => x.text.length <= 64));
 });
 
+test('captionChunks never exceeds maxChars when word lengths are uneven', async () => {
+  const { captionChunks } = await import('../src/voice.js');
+  const line = 'a a a a a a a a a a a a a a a a a a a a internationalization configuration documentation authentication';
+  const c = captionChunks(line, 0, 4);
+  assert.ok(c.every((x) => x.text.length <= 64), c.map((x) => x.text.length).join(','));
+  assert.equal(c.map((x) => x.text).join(' '), line);
+  assert.ok(Math.abs(c.at(-1).end - 4) < 1e-9);
+});
+
 test('voice providers: key handling, request shape, no key in errors', async (t) => {
   const voice = await import('../src/voice.js');
   const saved = { ...process.env }, realFetch = globalThis.fetch;
