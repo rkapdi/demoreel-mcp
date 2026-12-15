@@ -182,8 +182,13 @@ export function captionChunks(text, at, duration, maxChars = 64) {
   const chunks = [];
   for (const s of sentences) {
     if (s.length <= maxChars) { chunks.push(s); continue; }
-    const words = s.split(/\s+/), n = Math.ceil(s.length / maxChars), per = Math.ceil(words.length / n);
-    for (let i = 0; i < words.length; i += per) chunks.push(words.slice(i, i + per).join(' '));
+    // Pack words up to an even target length so no chunk passes maxChars (a single longer word stays whole).
+    const target = Math.ceil(s.length / Math.ceil(s.length / maxChars));
+    let line = '';
+    for (const w of s.split(/\s+/)) {
+      if (line && line.length + 1 + w.length > target) { chunks.push(line); line = w; } else line = line ? `${line} ${w}` : w;
+    }
+    if (line) chunks.push(line);
   }
   const total = chunks.reduce((a, c) => a + c.length, 0) || 1;
   let t = at;
